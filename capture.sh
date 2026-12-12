@@ -11,7 +11,7 @@
 set -u
 
 # ▼▼▼ 只需要改这一行：换成你自己的 GitHub Pages 地址 ▼▼▼
-BASE_URL="${PHOTODROP_URL:-https://YOUR_GITHUB_USERNAME.github.io/photodrop}"
+BASE_URL="${PHOTODROP_URL:-https://ogu617-sudo.github.io/photodrop}"
 # ▲▲▲ 形如 https://zhangsan.github.io/photodrop ，结尾不要带斜杠 ▲▲▲
 
 TARGET="capture"
