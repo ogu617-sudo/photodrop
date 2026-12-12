@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<title>PhotoDrop · 拍摄与相册</title>
+<style>
+:root{
+  --bg:#0b0d10; --panel:#14181e; --panel2:#1b2027; --line:#252c35;
+  --txt:#eef2f6; --dim:#8b96a3; --acc:#7ef0c0; --warn:#ff7b7b;
+  --r:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;min-height:100%}
+body{
+  background:var(--bg); color:var(--txt);
+  font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased; overscroll-behavior-y:none;
+}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input{font:inherit}
+a{color:var(--acc);text-decoration:none}
+.hide{display:none !important}
+.spacer{flex:1 1 auto}
+
+/* ============ 通用按钮 ============ */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  padding:9px 15px;border-radius:999px;background:var(--panel);border:1px solid var(--line);
+  font-size:13px;line-height:1;white-space:nowrap;transition:transform .12s,background .15s;
+}
+.btn:hover{background:var(--panel2)}
+.btn:active{transform:scale(.96)}
+.btn.primary{background:var(--acc);color:#06231a;border-color:transparent;font-weight:700}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--warn);border-color:#3a2629}
+
+/* ============ 相册视图 ============ */
+.topbar{
+  position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;
+  padding:calc(env(safe-area-inset-top) + 12px) 14px 12px;
+  background:rgba(11,13,16,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line);
+}
+.brand{font-weight:800;letter-spacing:.02em;font-size:16px}
+.brand em{font-style:normal;color:var(--acc)}
+.count{color:var(--dim);font-size:12px;white-space:nowrap}
+
+.grid{
+  columns:2;column-gap:8px;padding:8px 8px calc(env(safe-area-inset-bottom) + 40px);
+}
+@media(min-width:520px){.grid{columns:3;column-gap:10px;padding:10px}}
+@media(min-width:900px){.grid{columns:4}}
+@media(min-width:1300px){.grid{columns:5}}
+
+.card{
+  display:block;width:100%;margin:0 0 8px;padding:0;break-inside:avoid;
+  border-radius:var(--r);overflow:hidden;background:var(--panel);
+  border:1px solid rgba(255,255,255,.04);transition:transform .15s,border-color .15s;
+}
+.card:active{transform:scale(.985)}
+.card img{display:block;width:100%;height:auto;min-height:60px}
+.card.skel{aspect-ratio:3/4;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.5}50%{opacity:.85}}
+
+.empty{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  padding:70px 28px;text-align:center;color:var(--dim);font-size:13px;
+}
+.empty b{color:var(--txt);font-size:15px;font-weight:600}
+.empty span{max-width:320px;line-height:1.7}
+.empty .btn{margin-top:12px}
+
+/* ============ 灯箱 ============ */
+.lightbox{
+  position:fixed;inset:0;z-index:60;background:rgba(5,6,8,.96);
+  display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.box-top{display:flex;align-items:center;gap:10px;padding:12px 14px;font-size:12px;color:var(--dim)}
+.box-name{max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.box-stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:0 8px}
+.box-stage img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+.box-bar{display:flex;align-items:center;justify-content:center;gap:12px;padding:14px 16px calc(env(safe-area-inset-bottom) + 18px)}
+.iconbtn{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--panel);border:1px solid var(--line);font-size:17px}
+
+/* ============ 拍摄视图 ============ */
+#view-capture{position:fixed;inset:0;z-index:40;background:#000;overflow:hidden}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;transform:scaleX(-1)}
+#cam.mirror-off{transform:none}
+.cam-top{
+  position:absolute;top:0;left:0;right:0;z-index:5;display:flex;align-items:center;gap:10px;
+  padding:calc(env(safe-area-inset-top) + 12px) 14px 14px;
+  background:linear-gradient(to bottom,rgba(0,0,0,.6),transparent);
+}
+.cam-pill{
+  display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;
+  background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14);
+  font-size:12px;color:#e9eef3;backdrop-filter:blur(8px);
+}
+.cam-bottom{
+  position:absolute;left:0;right:0;bottom:0;z-index:5;
+  display:flex;align-items:center;justify-content:center;gap:34px;
+  padding:26px 24px calc(env(safe-area-inset-bottom) + 30px);
+  background:linear-gradient(to top,rgba(0,0,0,.72),rgba(0,0,0,0));
+}
+.shutter{
+  position:relative;width:78px;height:78px;border-radius:50%;
+  border:4px solid rgba(255,255,255,.92);background:rgba(255,255,255,.16);
+  display:grid;place-items:center;transition:transform .12s;
+}
+.shutter::after{content:"";width:60px;height:60px;border-radius:50%;background:#fff;transition:transform .12s}
+.shutter:active{transform:scale(.94)}
+.shutter:disabled{opacity:.4}
+.side-btn{
+  display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:#dfe6ec;
+  min-width:52px;
+}
+.side-btn .glyph{
+  width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-size:17px;
+  background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.18);
+}
+#count{
+  position:absolute;inset:0;z-index:6;display:grid;place-items:center;pointer-events:none;
+  font-size:110px;font-weight:800;color:#fff;text-shadow:0 6px 40px rgba(0,0,0,.6);
+}
+.cam-note{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;
+  width:min(88vw,420px);padding:24px;border-radius:18px;text-align:center;
+  background:rgba(15,18,22,.94);border:1px solid rgba(255,255,255,.1);
+}
+.cam-note b{display:block;font-size:16px;margin-bottom:8px}
+.cam-note p{margin:0 0 16px;color:var(--dim);font-size:13px;line-height:1.7}
+.cam-note .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+
+.done{
+  position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:16px;padding:28px;background:rgba(6,8,10,.93);
+}
+.done img{max-width:min(74vw,320px);max-height:44vh;border-radius:14px;border:1px solid rgba(255,255,255,.14);object-fit:contain}
+.done .ok{display:flex;align-items:center;gap:8px;color:var(--acc);font-weight:700}
+.done .meta{color:var(--dim);font-size:12px;text-align:center;word-break:break-all;max-width:80vw}
+.done .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+
+/* ============ 设置弹层 ============ */
+.modal{
+  position:fixed;inset:0;z-index:70;display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(4,6,8,.72);backdrop-filter:blur(4px);
+}
+@media(min-width:640px){.modal{align-items:center}}
+.sheet{
+  width:min(100%,520px);max-height:88vh;overflow:auto;
+  background:var(--panel);border:1px solid var(--line);
+  border-radius:20px 20px 0 0;padding:22px 20px calc(env(safe-area-inset-bottom) + 22px);
+}
+@media(min-width:640px){.sheet{border-radius:20px}}
+.sheet h2{margin:0 0 4px;font-size:18px}
+.sheet .sub{margin:0 0 18px;color:var(--dim);font-size:12.5px;line-height:1.7}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:12px;color:var(--dim);margin-bottom:6px}
+.field input{
+  width:100%;padding:12px 13px;border-radius:11px;background:#0e1216;
+  border:1px solid var(--line);color:var(--txt);outline:none;
+}
+.field input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(126,240,192,.12)}
+.field .hint{font-size:11.5px;color:var(--dim);margin-top:6px;line-height:1.6}
+.sheet .row{display:flex;gap:10px;margin-top:18px}
+.sheet .row .btn{flex:1;padding:12px 15px;border-radius:12px}
+details.tips{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+details.tips summary{cursor:pointer;font-size:12.5px;color:var(--acc);outline:none}
+details.tips ol{margin:10px 0 0;padding-left:18px;color:var(--dim);font-size:12.5px;line-height:1.9}
+details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:11.5px;color:#c9d6e2}
+
+/* ============ Toast ============ */
+#toast{
+  position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 28px);transform:translateX(-50%) translateY(20px);
+  z-index:90;max-width:86vw;padding:11px 18px;border-radius:999px;font-size:13px;
+  background:rgba(24,30,37,.97);border:1px solid var(--line);color:var(--txt);
+  opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;text-align:center;
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<!-- ================= 视图一：相册 ================= -->
+<section id="view-gallery">
+  <header class="topbar">
+    <span class="brand">Photo<em>Drop</em></span>
+    <span class="count" id="g-info"></span>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="btn-setup" type="button">设置</button>
+    <button class="btn primary" id="btn-capture" type="button">拍摄</button>
+  </header>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="empty hide" id="empty"></div>
+</section>
+
+<!-- ================= 视图二：前置摄像头拍摄 ================= -->
+<section id="view-capture" class="hide">
+  <video id="cam" playsinline autoplay muted></video>
+
+  <div class="cam-top">
+    <button class="btn ghost" id="btn-back" type="button" style="background:rgba(0,0,0,.45);border-color:rgba(255,255,255,.16)">返回</button>
+    <span class="cam-pill" id="cam-tip">前置摄像头</span>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="btn-album" type="button" style="background:rgba(0,0,0,.45);border-color:rgba(255,255,255,.16)">相册</button>
+  </div>
+
+  <div id="count" class="hide"></div>
+
+  <div class="cam-bottom">
+    <button class="side-btn" id="btn-flip" type="button">
+      <span class="glyph">⟳</span><span>翻转</span>
+    </button>
+    <button class="shutter" id="shutter" type="button" aria-label="拍摄"></button>
+    <button class="side-btn" id="btn-auto" type="button">
+      <span class="glyph">⏱</span><span id="auto-label">自动 3s</span>
+    </button>
+  </div>
+
+  <!-- 状态提示层 -->
+  <div class="cam-note hide" id="cam-note">
+    <b id="note-title">正在打开摄像头…</b>
+    <p id="note-text"></p>
+    <div class="row" id="note-actions"></div>
+  </div>
+
+  <!-- 拍摄完成层 -->
+  <div class="done hide" id="done">
+    <div class="ok">✓ <span>已上传</span></div>
+    <img id="done-img" alt="刚拍摄的照片">
+    <div class="meta" id="done-name"></div>
+    <div class="row">
+      <button class="btn primary" id="btn-again" type="button">再拍一张</button>
+      <button class="btn" id="btn-toalbum" type="button">打开相册</button>
+    </div>
+  </div>
+
+  <input type="file" id="file-fallback" accept="image/*" capture="user" class="hide">
+</section>
+
+<!-- ================= 灯箱 ================= -->
+<div class="lightbox hide" id="lightbox">
+  <div class="box-top">
+    <span class="spacer"></span>
+    <span class="box-name" id="box-name"></span>
+    <button class="iconbtn" id="btn-close-box" type="button">✕</button>
+  </div>
+  <div class="box-stage"><img id="box-img" alt=""></div>
+  <div class="box-bar">
+    <button class="iconbtn" id="btn-prev" type="button">‹</button>
+    <a class="iconbtn" id="btn-dl" download target="_blank" rel="noopener">↓</a>
+    <button class="iconbtn danger" id="btn-del" type="button" style="font-size:15px">🗑</button>
+    <button class="iconbtn" id="btn-next" type="button">›</button>
+  </div>
+</div>
+
+<!-- ================= 设置 ================= -->
+<div class="modal hide" id="setup">
+  <div class="sheet">
+    <h2>连接你的 GitHub 仓库</h2>
+    <p class="sub">照片会以真实文件的形式提交到仓库的 <code style="color:#c9d6e2">photos/</code> 目录，相册页直接从仓库读取列表。配置只保存在这台设备的浏览器里。</p>
+
+    <div class="field">
+      <label for="f-owner">GitHub 用户名</label>
+      <input id="f-owner" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 zhangsan">
+    </div>
+    <div class="field">
+      <label for="f-repo">仓库名</label>
+      <input id="f-repo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 photodrop">
+    </div>
+    <div class="field">
+      <label for="f-token">访问令牌（Fine-grained token）</label>
+      <input id="f-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_...">
+      <div class="hint">权限只需：该仓库的 <b>Contents = Read and write</b>。令牌存在本机 localStorage，不会写进代码或仓库。</div>
+    </div>
+
+    <details class="tips">
+      <summary>怎么拿到这个令牌？</summary>
+      <ol>
+        <li>打开 GitHub → Settings → Developer settings → <b>Personal access tokens → Fine-grained tokens</b></li>
+        <li>Generate new token，Repository access 选 <b>Only select repositories</b>，勾选你自己这个仓库</li>
+        <li>Permissions → Repository permissions → <b>Contents: Read and write</b></li>
+        <li>生成后复制 <code>github_pat_</code> 开头的那串，粘到上面</li>
+      </ol>
+    </details>
+
+    <div class="row">
+      <button class="btn ghost" id="btn-setup-cancel" type="button">取消</button>
+      <button class="btn primary" id="btn-save" type="button">保存并连接</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ==================== 配置存储 ==================== */
+  var LS_KEY = 'photodrop.cfg.v1';
+  var DEFAULTS = { owner: '', repo: '', branch: 'main', dir: 'photos', token: '' };
+  var cfgCache = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  function getCfg() {
+    if (cfgCache) return cfgCache;
+    var raw = {};
+    try { raw = JSON.parse(localStorage.getItem(LS_KEY) || '{}') || {}; } catch (e) { raw = {}; }
+    var out = {}, k;
+    for (k in DEFAULTS) {
+      out[k] = (raw[k] === undefined || raw[k] === null || raw[k] === '') ? DEFAULTS[k] : raw[k];
+    }
+    cfgCache = out;
+    return out;
+  }
+  function setCfg(c) { cfgCache = c; localStorage.setItem(LS_KEY, JSON.stringify(c)); }
+  function isReady() { var c = getCfg(); return !!(c.owner && c.repo); }
+
+  /* ==================== GitHub API ==================== */
+  function contentsUrl(c, path) {
+    return 'https://api.github.com/repos/' + encodeURIComponent(c.owner) + '/' +
+      encodeURIComponent(c.repo) + '/contents/' + String(path || '').replace(/^\/+/, '');
+  }
+  function headers(c, extra) {
+    var h = { 'Accept': 'application/vnd.github+json' };
+    if (c.token) h['Authorization'] = 'Bearer ' + c.token;
+    if (extra) for (var k in extra) h[k] = extra[k];
+    return h;
+  }
+  function httpMsg(code, body) {
+    if (code === 401) return 'Token 无效或已过期，请重新生成（401）';
+    if (code === 403) return '权限不足或被限流：令牌需要 Contents 读写权限（403）';
+    if (code === 404) return '仓库或路径不存在：检查用户名 / 仓库名，令牌是否勾选了该仓库（404）';
+    if (code === 409) return '分支刚被更新，稍后重试（409）';
+    if (code === 422) return '提交被拒绝：同名文件已存在或内容过大（422）';
+    var extra = body ? ' ' + String(body).slice(0, 140) : '';
+    return 'HTTP ' + code + extra;
+  }
+
+  // 用令牌取仓库信息，同时拿到默认分支
+  function fetchRepoInfo(c) {
+    return fetch('https://api.github.com/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo), {
+      headers: headers(c), cache: 'no-store'
+    }).then(function (r) {
+      if (!r.ok) throw new Error(httpMsg(r.status));
+      return r.json();
+    });
+  }
+
+  function listPhotos(c) {
+    return fetch(contentsUrl(c, c.dir) + '?ref=' + encodeURIComponent(c.branch), {
+      headers: headers(c), cache: 'no-store'
+    }).then(function (r) {
+      if (r.status === 404) return [];
+      if (!r.ok) return r.text().then(function (t) { throw new Error(httpMsg(r.status, t)); });
+      return r.json();
+    }).then(function (arr) {
+      if (!Array.isArray(arr)) return [];
+      return arr.filter(function (x) {
+        return x.type === 'file' && /\.(jpe?g|png|webp|gif)$/i.test(x.name);
+      }).sort(function (a, b) { return a.name < b.name ? 1 : -1; });
+    });
+  }
+
+  function toBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var s = String(fr.result);
+        resolve(s.substring(s.indexOf(',') + 1));
+      };
+      fr.onerror = reject;
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  function putPhoto(blob, name) {
+    var c = getCfg();
+    return toBase64(blob).then(function (content) {
+      return fetch(contentsUrl(c, c.dir + '/' + name), {
+        method: 'PUT',
+        headers: headers(c, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ message: 'add ' + name, content: content, branch: c.branch })
+      });
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        if (!r.ok) throw new Error(httpMsg(r.status, t));
+        try { return JSON.parse(t); } catch (e) { return {}; }
+      });
+    });
+  }
+
+  function deletePhoto(item) {
+    var c = getCfg();
+    return fetch(contentsUrl(c, item.path), {
+      method: 'DELETE',
+      headers: headers(c, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ message: 'delete ' + item.name, sha: item.sha, branch: c.branch })
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(httpMsg(r.status, t)); });
+      return true;
+    });
+  }
+
+  /* ==================== 小工具 ==================== */
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function stamp() {
+    var d = new Date();
+    return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' +
+      pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+  }
+  function rand() { return Math.random().toString(36).slice(2, 6); }
+
+  /* ==================== 相册逻辑 ==================== */
+  var state = { items: [], idx: 0, blobUrls: [] };
+
+  function revokeAll() {
+    state.blobUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+    state.blobUrls = [];
+  }
+
+  // 私有仓库的 download_url 需要鉴权，取不到时用 API 拉 blob
+  function authBlobUrl(item) {
+    var c = getCfg();
+    if (!c.token) return Promise.resolve('');
+    return fetch(contentsUrl(c, item.path), { headers: headers(c, { 'Accept': 'application/vnd.github.raw' }) })
+      .then(function (r) { return r.ok ? r.blob() : null; })
+      .then(function (bl) {
+        if (!bl) return '';
+        var u = URL.createObjectURL(bl);
+        state.blobUrls.push(u);
+        return u;
+      })
+      .catch(function () { return ''; });
+  }
+
+  function showEmpty(html) {
+    var el = $('empty');
+    el.innerHTML = html;
+    el.classList.remove('hide');
+  }
+
+  function renderGrid() {
+    var grid = $('grid');
+    grid.innerHTML = '';
+    $('empty').classList.add('hide');
+
+    if (!state.items.length) {
+      showEmpty('<b>还没有照片</b><span>点右上角「拍摄」，用前置摄像头拍一张，几秒后就会出现在这里。</span>' +
+        '<button class="btn primary" type="button" onclick="location.hash=\'#/capture\'">去拍摄</button>');
+      return;
+    }
+
+    state.items.forEach(function (item, i) {
+      var card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'card';
+
+      var img = document.createElement('img');
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.alt = item.name;
+      img.src = item.download_url;
+      img.onerror = function () {
+        if (img.dataset.fb) return;
+        img.dataset.fb = '1';
+        authBlobUrl(item).then(function (u) { if (u) img.src = u; });
+      };
+      card.appendChild(img);
+      card.addEventListener('click', function () { openBox(i); });
+      grid.appendChild(card);
+    });
+  }
+
+  function loadGallery() {
+    var info = $('g-info');
+    revokeAll();
+    $('grid').innerHTML = '';
+    $('empty').classList.add('hide');
+
+    if (!isReady()) {
+      info.textContent = '';
+      showEmpty('<b>还没连接仓库</b><span>点右上角「设置」，填 GitHub 用户名、仓库名和令牌，就能看到上传的照片。</span>' +
+        '<button class="btn primary" type="button" onclick="document.getElementById(\'setup\').classList.remove(\'hide\')">现在设置</button>');
+      return;
+    }
+
+    info.textContent = '读取中…';
+    var c = getCfg();
+    listPhotos(c).then(function (items) {
+      state.items = items;
+      info.textContent = items.length ? (items.length + ' 张') : '';
+      renderGrid();
+    }).catch(function (e) {
+      info.textContent = '';
+      showEmpty('<b>读取失败</b><span>' + e.message + '</span>' +
+        '<button class="btn" type="button" onclick="document.getElementById(\'setup\').classList.remove(\'hide\')">检查设置</button>');
+      toast(e.message);
+    });
+  }
+
+  /* ==================== 灯箱 ==================== */
+  function openBox(i) {
+    if (!state.items.length) return;
+    state.idx = Math.max(0, Math.min(i, state.items.length - 1));
+    var it = state.items[state.idx];
+    var img = $('box-img');
+    img.dataset.fb = '';
+    img.src = it.download_url;
+    img.onerror = function () {
+      if (img.dataset.fb) return;
+      img.dataset.fb = '1';
+      authBlobUrl(it).then(function (u) { if (u) img.src = u; });
+    };
+    $('box-name').textContent = (state.idx + 1) + ' / ' + state.items.length + ' · ' + it.name;
+    var dl = $('btn-dl');
+    dl.href = it.download_url;
+    dl.setAttribute('download', it.name);
+    $('lightbox').classList.remove('hide');
+  }
+  function closeBox() { $('lightbox').classList.add('hide'); }
+  function step(d) {
+    if (!state.items.length) return;
+    openBox((state.idx + d + state.items.length) % state.items.length);
+  }
+
+  $('btn-close-box').addEventListener('click', closeBox);
+  $('btn-prev').addEventListener('click', function () { step(-1); });
+  $('btn-next').addEventListener('click', function () { step(1); });
+  $('lightbox').addEventListener('click', function (e) { if (e.target === this) closeBox(); });
+  document.addEventListener('keydown', function (e) {
+    if ($('lightbox').classList.contains('hide')) return;
+    if (e.key === 'Escape') closeBox();
+    if (e.key === 'ArrowLeft') step(-1);
+    if (e.key === 'ArrowRight') step(1);
+  });
+  $('btn-del').addEventListener('click', function () {
+    var it = state.items[state.idx];
+    if (!it) return;
+    if (!confirm('删除这张照片？会同时从仓库里删掉，不可恢复。')) return;
+    deletePhoto(it).then(function () {
+      toast('已删除');
+      closeBox();
+      loadGallery();
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  /* ==================== 拍摄逻辑 ==================== */
+  var cam = {
+    stream: null,
+    busy: false,
+    auto: true,
+    countTimer: null,
+    facing: 'user',
+    lastUrl: '',
+    interacted: false
+  };
+
+  // iOS / 部分安卓浏览器要求摄像头必须由用户手势触发，
+  // 页面刚打开时的自动尝试失败是正常的，不当成「用户拒绝了权限」
+  ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) {
+    window.addEventListener(ev, function () { cam.interacted = true; }, { once: true, passive: true });
+  });
+
+  function stopCam() {
+    clearInterval(cam.countTimer);
+    cam.countTimer = null;
+    $('count').classList.add('hide');
+    if (cam.stream) {
+      cam.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      cam.stream = null;
+    }
+    $('cam').srcObject = null;
+  }
+
+  function setNote(title, text, actions) {
+    var note = $('cam-note');
+    if (!title) { note.classList.add('hide'); return; }
+    $('note-title').textContent = title;
+    $('note-text').textContent = text || '';
+    var box = $('note-actions');
+    box.innerHTML = '';
+    (actions || []).forEach(function (a) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn ' + (a.primary ? 'primary' : '');
+      b.textContent = a.label;
+      b.addEventListener('click', a.onClick);
+      box.appendChild(b);
+    });
+    note.classList.remove('hide');
+  }
+
+  function startCamera() {
+    setNote('正在打开前置摄像头…', '第一次使用浏览器会询问相机权限，选择「允许」。', []);
+    if (!isReady()) {
+      setNote('先完成设置', '需要先连接 GitHub 仓库，照片才有地方存。', [
+        { label: '去设置', primary: true, onClick: function () { $('setup').classList.remove('hide'); } }
+      ]);
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setNote('这个浏览器不支持调用摄像头', '可以改用系统相机拍，拍完自动上传。', [
+        { label: '用系统相机', primary: true, onClick: openFileFallback }
+      ]);
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: cam.facing, width: { ideal: 1440 }, height: { ideal: 1440 } }
+    }).then(function (stream) {
+      cam.stream = stream;
+      var v = $('cam');
+      v.srcObject = stream;
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {});
+      setNote(null);
+      $('cam-tip').textContent = cam.facing === 'user' ? '前置摄像头' : '后置摄像头';
+      if (cam.auto) countdown(3);
+    }).catch(function (err) {
+      var name = err && err.name;
+
+      // 没有用户手势就调起相机 → 浏览器直接拒绝，这不是用户的选择
+      if (!cam.interacted && (name === 'NotAllowedError' || name === 'SecurityError')) {
+        setNote('点一下开始拍摄', '浏览器要求由你的操作来开启摄像头。点下面的按钮，前置摄像头就会打开，随后倒数 3 秒自动拍。', [
+          { label: '开始拍摄', primary: true, onClick: function () { cam.interacted = true; startCamera(); } },
+          { label: '用系统相机', onClick: openFileFallback }
+        ]);
+        return;
+      }
+
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        setNote('相机权限被拒绝', '在浏览器地址栏的站点设置里允许「相机」再试一次，或者用系统相机拍摄。', [
+          { label: '重新尝试', primary: true, onClick: startCamera },
+          { label: '用系统相机', onClick: openFileFallback }
+        ]);
+      } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+        setNote('没找到可用的摄像头', '可以切到后置摄像头，或用系统相机拍。', [
+          { label: '用系统相机', primary: true, onClick: openFileFallback }
+        ]);
+      } else {
+        setNote('无法打开摄像头', (err && err.message) || '请确认页面是通过 https 打开的，并允许了相机权限。', [
+          { label: '重试', primary: true, onClick: startCamera },
+          { label: '用系统相机', onClick: openFileFallback }
+        ]);
+      }
+    });
+  }
+
+  function countdown(n) {
+    clearInterval(cam.countTimer);
+    var el = $('count');
+    var left = n;
+    el.textContent = left;
+    el.classList.remove('hide');
+    cam.countTimer = setInterval(function () {
+      left -= 1;
+      if (left <= 0) {
+        clearInterval(cam.countTimer);
+        cam.countTimer = null;
+        el.classList.add('hide');
+        shoot();
+      } else {
+        el.textContent = left;
+      }
+    }, 900);
+  }
+
+  // 从视频流抓一帧；前置视角做水平镜像，和取景画面一致
+  function grab(mirror) {
+    var v = $('cam');
+    var w = v.videoWidth || 1280;
+    var h = v.videoHeight || 720;
+    var max = 1600;
+    var s = Math.min(1, max / Math.max(w, h));
+    var cv = document.createElement('canvas');
+    cv.width = Math.round(w * s);
+    cv.height = Math.round(h * s);
+    var g = cv.getContext('2d');
+    if (mirror) { g.translate(cv.width, 0); g.scale(-1, 1); }
+    g.drawImage(v, 0, 0, cv.width, cv.height);
+    return new Promise(function (resolve, reject) {
+      cv.toBlob(function (blob) {
+        if (blob) resolve(blob);
+        else reject(new Error('生成图片失败'));
+      }, 'image/jpeg', 0.9);
+    });
+  }
+
+  function shoot() {
+    if (cam.busy) return;
+    if (!cam.stream) { startCamera(); return; }
+    cam.busy = true;
+    $('shutter').disabled = true;
+    var tip = $('cam-tip').textContent;
+    $('cam-tip').textContent = '正在上传…';
+
+    grab(cam.facing === 'user').then(function (blob) {
+      var name = 'IMG_' + stamp() + '_' + rand() + '.jpg';
+      return putPhoto(blob, name).then(function () {
+        return { blob: blob, name: name };
+      });
+    }).then(function (res) {
+      if (cam.lastUrl) { try { URL.revokeObjectURL(cam.lastUrl); } catch (e) {} }
+      cam.lastUrl = URL.createObjectURL(res.blob);
+      $('done-img').src = cam.lastUrl;
+      $('done-name').textContent = res.name;
+      $('done').classList.remove('hide');
+      $('cam-tip').textContent = tip;
+      cam.busy = false;
+      $('shutter').disabled = false;
+    }).catch(function (e) {
+      $('cam-tip').textContent = tip;
+      cam.busy = false;
+      $('shutter').disabled = false;
+      setNote('上传失败', e.message, [
+        { label: '重拍', primary: true, onClick: function () { setNote(null); if (cam.auto) countdown(3); } },
+        { label: '检查设置', onClick: function () { $('setup').classList.remove('hide'); } }
+      ]);
+    });
+  }
+
+  function openFileFallback() {
+    $('file-fallback').click();
+  }
+
+  $('file-fallback').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    this.value = '';
+    if (!f) return;
+    var name = 'IMG_' + stamp() + '_' + rand() + '.jpg';
+    toast('正在上传…');
+    putPhoto(f, name).then(function () {
+      cam.lastUrl = URL.createObjectURL(f);
+      $('done-img').src = cam.lastUrl;
+      $('done-name').textContent = name;
+      $('done').classList.remove('hide');
+      toast('已上传');
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  $('shutter').addEventListener('click', function () {
+    clearInterval(cam.countTimer);
+    $('count').classList.add('hide');
+    shoot();
+  });
+
+  $('btn-flip').addEventListener('click', function () {
+    cam.facing = cam.facing === 'user' ? 'environment' : 'user';
+    $('cam').classList.toggle('mirror-off', cam.facing !== 'user');
+    stopCam();
+    startCamera();
+  });
+
+  $('btn-auto').addEventListener('click', function () {
+    cam.auto = !cam.auto;
+    $('auto-label').textContent = cam.auto ? '自动 3s' : '手动';
+    toast(cam.auto ? '自动模式：打开后 3 秒自动拍' : '手动模式：点圆形按钮拍摄');
+  });
+
+  $('btn-again').addEventListener('click', function () {
+    $('done').classList.add('hide');
+    setNote(null);
+    if (cam.auto) countdown(3);
+  });
+
+  $('btn-toalbum').addEventListener('click', function () { location.hash = '#/'; });
+
+  /* ==================== 路由 ==================== */
+  var inCapture = false;
+
+  function route() {
+    var wantCapture = /capture/.test(location.hash || '');
+    $('view-gallery').classList.toggle('hide', wantCapture);
+    $('view-capture').classList.toggle('hide', !wantCapture);
+    document.body.style.overflow = wantCapture ? 'hidden' : '';
+
+    if (wantCapture) {
+      inCapture = true;
+      $('done').classList.add('hide');
+      startCamera();
+    } else {
+      inCapture = false;
+      stopCam();
+      setNote(null);
+      loadGallery();
+    }
+  }
+
+  $('btn-capture').addEventListener('click', function () { location.hash = '#/capture'; });
+  $('btn-back').addEventListener('click', function () { location.hash = '#/'; });
+  $('btn-album').addEventListener('click', function () { location.hash = '#/'; });
+
+  /* ==================== 设置面板 ==================== */
+  function openSetup() {
+    var c = getCfg();
+    $('f-owner').value = c.owner || '';
+    $('f-repo').value = c.repo || '';
+    $('f-token').value = c.token || '';
+    $('setup').classList.remove('hide');
+    setTimeout(function () { $('f-owner').focus(); }, 120);
+  }
+  $('btn-setup').addEventListener('click', openSetup);
+  $('btn-setup-cancel').addEventListener('click', function () { $('setup').classList.add('hide'); });
+  $('setup').addEventListener('click', function (e) { if (e.target === this) this.classList.add('hide'); });
+
+  $('btn-save').addEventListener('click', function () {
+    var owner = $('f-owner').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
+    var repo = $('f-repo').value.trim();
+    var token = $('f-token').value.trim();
+
+    if (!owner || !repo) { toast('用户名和仓库名都要填'); return; }
+    if (!token) { toast('需要填访问令牌才能上传'); return; }
+
+    var btn = $('btn-save');
+    btn.disabled = true;
+    btn.textContent = '连接中…';
+
+    var c = { owner: owner, repo: repo, branch: 'main', dir: 'photos', token: token };
+    fetchRepoInfo(c).then(function (info) {
+      c.branch = info.default_branch || 'main';
+      setCfg(c);
+      return listPhotos(c);
+    }).then(function (items) {
+      btn.disabled = false;
+      btn.textContent = '保存并连接';
+      $('setup').classList.add('hide');
+      toast('连接成功' + (items.length ? '，仓库里已有 ' + items.length + ' 张照片' : ''));
+      loadGallery();
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = '保存并连接';
+      toast(e.message);
+    });
+  });
+
+  /* ==================== 启动 ==================== */
+  window.addEventListener('hashchange', route);
+  route();
+  if (!isReady()) setTimeout(openSetup, 400);
+})();
+</script>
+</body>
+</html>
