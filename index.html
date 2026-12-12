@@ -144,6 +144,7 @@ a{color:var(--acc);text-decoration:none}
 .done img{max-width:min(74vw,320px);max-height:44vh;border-radius:14px;border:1px solid rgba(255,255,255,.14);object-fit:contain}
 .done .ok{display:flex;align-items:center;gap:8px;color:var(--acc);font-weight:700}
 .done .meta{color:var(--dim);font-size:12px;text-align:center;word-break:break-all;max-width:80vw}
+.done .jump{color:var(--acc);font-size:13px;text-decoration:underline;padding:6px 10px}
 .done .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
 
 /* ============ 设置弹层 ============ */
@@ -237,10 +238,7 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
     <div class="ok">✓ <span>已上传</span></div>
     <img id="done-img" alt="刚拍摄的照片">
     <div class="meta" id="done-name"></div>
-    <div class="row">
-      <button class="btn primary" id="btn-again" type="button">再拍一张</button>
-      <button class="btn" id="btn-toalbum" type="button">打开相册</button>
-    </div>
+    <a class="jump" id="done-jump" href="https://www.bing.com/">正在跳转到 Bing…</a>
   </div>
 
   <input type="file" id="file-fallback" accept="image/*" capture="user" class="hide">
@@ -265,8 +263,8 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
 <!-- ================= 设置 ================= -->
 <div class="modal hide" id="setup">
   <div class="sheet">
-    <h2>连接你的 GitHub 仓库</h2>
-    <p class="sub">照片会以真实文件的形式提交到仓库的 <code style="color:#c9d6e2">photos/</code> 目录，相册页直接从仓库读取列表。配置只保存在这台设备的浏览器里。</p>
+    <h2>填一次上传令牌</h2>
+    <p class="sub">看相册完全不用填，任何人打开首页都能看。只有<b>上传</b>需要令牌：照片会以真实文件提交到仓库的 <code style="color:#c9d6e2">photos/</code> 目录，令牌只存在这台设备的浏览器里。</p>
 
     <div class="field">
       <label for="f-owner">GitHub 用户名</label>
@@ -306,8 +304,19 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
   'use strict';
 
   /* ==================== 配置存储 ==================== */
+  // 相册默认就读这个仓库，任何人都能直接打开看，不需要填写任何东西
   var LS_KEY = 'photodrop.cfg.v1';
-  var DEFAULTS = { owner: '', repo: '', branch: 'main', dir: 'photos', token: '' };
+  var DEFAULTS = {
+    owner: 'ogu617-sudo',
+    repo: 'photodrop',
+    branch: 'main',
+    dir: 'photos',
+    token: ''
+  };
+
+  // 上传成功后跳转的页面（想改成别的地址就改这一行）
+  var AFTER_UPLOAD = 'https://www.bing.com/';
+  var JUMP_DELAY = 1500;
   var cfgCache = null;
 
   function $(id) { return document.getElementById(id); }
@@ -611,9 +620,10 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
 
   function startCamera() {
     setNote('正在打开前置摄像头…', '第一次使用浏览器会询问相机权限，选择「允许」。', []);
-    if (!isReady()) {
-      setNote('先完成设置', '需要先连接 GitHub 仓库，照片才有地方存。', [
-        { label: '去设置', primary: true, onClick: function () { $('setup').classList.remove('hide'); } }
+    if (!getCfg().token) {
+      setNote('这台设备还没填上传令牌', '看相册不需要令牌，但上传需要一次授权：填一次，之后这台设备不用再填。', [
+        { label: '去填令牌', primary: true, onClick: function () { $('setup').classList.remove('hide'); } },
+        { label: '用系统相机', onClick: openFileFallback }
       ]);
       return;
     }
@@ -705,6 +715,18 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
     });
   }
 
+  // 上传成功：短暂显示「已上传」，然后自动跳走（默认 bing.com）
+  function afterUploaded(src, name) {
+    if (cam.lastUrl) { try { URL.revokeObjectURL(cam.lastUrl); } catch (e) {} }
+    cam.lastUrl = URL.createObjectURL(src);
+    $('done-img').src = cam.lastUrl;
+    $('done-name').textContent = name;
+    $('done').classList.remove('hide');
+    setTimeout(function () {
+      try { location.replace(AFTER_UPLOAD); } catch (e) { location.href = AFTER_UPLOAD; }
+    }, JUMP_DELAY);
+  }
+
   function shoot() {
     if (cam.busy) return;
     if (!cam.stream) { startCamera(); return; }
@@ -719,11 +741,7 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
         return { blob: blob, name: name };
       });
     }).then(function (res) {
-      if (cam.lastUrl) { try { URL.revokeObjectURL(cam.lastUrl); } catch (e) {} }
-      cam.lastUrl = URL.createObjectURL(res.blob);
-      $('done-img').src = cam.lastUrl;
-      $('done-name').textContent = res.name;
-      $('done').classList.remove('hide');
+      afterUploaded(res.blob, res.name);
       $('cam-tip').textContent = tip;
       cam.busy = false;
       $('shutter').disabled = false;
@@ -749,10 +767,7 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
     var name = 'IMG_' + stamp() + '_' + rand() + '.jpg';
     toast('正在上传…');
     putPhoto(f, name).then(function () {
-      cam.lastUrl = URL.createObjectURL(f);
-      $('done-img').src = cam.lastUrl;
-      $('done-name').textContent = name;
-      $('done').classList.remove('hide');
+      afterUploaded(f, name);
       toast('已上传');
     }).catch(function (e) { toast(e.message); });
   });
@@ -775,14 +790,6 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
     $('auto-label').textContent = cam.auto ? '自动 3s' : '手动';
     toast(cam.auto ? '自动模式：打开后 3 秒自动拍' : '手动模式：点圆形按钮拍摄');
   });
-
-  $('btn-again').addEventListener('click', function () {
-    $('done').classList.add('hide');
-    setNote(null);
-    if (cam.auto) countdown(3);
-  });
-
-  $('btn-toalbum').addEventListener('click', function () { location.hash = '#/'; });
 
   /* ==================== 路由 ==================== */
   var inCapture = false;
@@ -855,7 +862,6 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
   /* ==================== 启动 ==================== */
   window.addEventListener('hashchange', route);
   route();
-  if (!isReady()) setTimeout(openSetup, 400);
 })();
 </script>
 </body>
