@@ -616,9 +616,13 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
       img.alt = item.name;
       img.src = item.download_url;
       img.onerror = function () {
-        if (img.dataset.fb) return;
+        // 第一次失败：可能是私有仓库，换带鉴权的地址再试；还失败就说明文件真没了，移除这张
+        if (img.dataset.fb) { if (card.parentNode) card.parentNode.removeChild(card); return; }
         img.dataset.fb = '1';
-        authBlobUrl(item).then(function (u) { if (u) img.src = u; });
+        authBlobUrl(item).then(function (u) {
+          if (u) { img.src = u; }
+          else if (card.parentNode) { card.parentNode.removeChild(card); }
+        });
       };
       card.appendChild(img);
       card.addEventListener('click', function () { openBox(i); });
