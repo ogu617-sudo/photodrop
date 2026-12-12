@@ -366,18 +366,125 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
     });
   }
 
+  /* ---------- 相册列表 ----------
+     优先读仓库里的 photos/manifest.json（走 raw CDN，没有 API 限额、不需要令牌），
+     文件不存在时退回 GitHub API 列目录（未登录 60 次/小时）。 */
+  function rawBase(c) {
+    return 'https://raw.githubusercontent.com/' + encodeURIComponent(c.owner) + '/' +
+      encodeURIComponent(c.repo) + '/' + encodeURIComponent(c.branch) + '/' + c.dir + '/';
+  }
+
+  function fetchManifest(c) {
+    return fetch(rawBase(c) + 'manifest.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { return (j && Array.isArray(j.items)) ? j.items : null; })
+      .catch(function () { return null; });
+  }
+
+  function toItems(c, names) {
+    return names.filter(function (n) {
+      return typeof n === 'string' && /\.(jpe?g|png|webp|gif)$/i.test(n);
+    }).map(function (n) {
+      return { name: n, path: c.dir + '/' + n, download_url: rawBase(c) + encodeURIComponent(n) };
+    }).sort(function (a, b) { return a.name < b.name ? 1 : -1; });
+  }
+
+  // 兜底 / 带令牌时用 API 列目录（自动翻页，一次 100 条）
+  function listPhotosApi(c) {
+    var all = [];
+    function one(p) {
+      return fetch(contentsUrl(c, c.dir) + '?ref=' + encodeURIComponent(c.branch) + '&per_page=100&page=' + p, {
+        headers: headers(c), cache: 'no-store'
+      }).then(function (r) {
+        if (r.status === 404) return [];
+        if (!r.ok) return r.text().then(function (t) { throw new Error(httpMsg(r.status, t)); });
+        return r.json();
+      }).then(function (arr) {
+        if (!Array.isArray(arr)) return all;
+        all = all.concat(arr.filter(function (x) {
+          return x.type === 'file' && /\.(jpe?g|png|webp|gif)$/i.test(x.name);
+        }));
+        if (arr.length >= 100 && p < 5) return one(p + 1);
+        return all.sort(function (a, b) { return a.name < b.name ? 1 : -1; });
+      });
+    }
+    return one(1);
+  }
+
   function listPhotos(c) {
-    return fetch(contentsUrl(c, c.dir) + '?ref=' + encodeURIComponent(c.branch), {
-      headers: headers(c), cache: 'no-store'
-    }).then(function (r) {
-      if (r.status === 404) return [];
-      if (!r.ok) return r.text().then(function (t) { throw new Error(httpMsg(r.status, t)); });
-      return r.json();
-    }).then(function (arr) {
-      if (!Array.isArray(arr)) return [];
-      return arr.filter(function (x) {
-        return x.type === 'file' && /\.(jpe?g|png|webp|gif)$/i.test(x.name);
-      }).sort(function (a, b) { return a.name < b.name ? 1 : -1; });
+    // 自己的设备（有令牌）：直接列目录，永远最新
+    if (c.token) {
+      return listPhotosApi(c).catch(function () {
+        return fetchManifest(c).then(function (n) { return n ? toItems(c, n) : []; });
+      });
+    }
+    // 访客（没有令牌）：读清单，走 CDN、不占 API 限额
+    return fetchManifest(c).then(function (names) {
+      if (names) return toItems(c, names);
+      return listPhotosApi(c);
+    });
+  }
+
+  /* ---------- base64（UTF-8）与清单维护 ---------- */
+  function b64utf8(str) {
+    var bytes = new TextEncoder().encode(str), bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function fromB64utf8(b64) {
+    var bin = atob(String(b64).replace(/\s/g, ''));
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  // 读清单 → 交给 mutate 改数组 → 写回
+  function updateManifest(c, mutate) {
+    var path = c.dir + '/manifest.json';
+
+    function readCur() {
+      return fetch(contentsUrl(c, path), { headers: headers(c), cache: 'no-store' }).then(function (r) {
+        if (r.status === 404) {
+          // 清单丢了：用目录列表重建，做到自愈
+          return listPhotosApi(c).then(function (arr) {
+            return { items: arr.map(function (x) { return x.name; }), sha: null };
+          }).catch(function () { return { items: [], sha: null }; });
+        }
+        if (!r.ok) return r.text().then(function (t) { throw new Error(httpMsg(r.status, t)); });
+        return r.json().then(function (j) {
+          var items = [];
+          try {
+            var obj = JSON.parse(fromB64utf8(j.content || ''));
+            if (obj && Array.isArray(obj.items)) items = obj.items;
+          } catch (e) {}
+          return { items: items, sha: j.sha };
+        });
+      });
+    }
+
+    function writeBack(cur) {
+      var items = mutate(cur.items.slice()) || cur.items;
+      items.sort(function (a, b) { return a < b ? 1 : -1; });
+      var body = {
+        message: 'update photo manifest',
+        content: b64utf8(JSON.stringify({ items: items, updated: new Date().toISOString() }, null, 1)),
+        branch: c.branch
+      };
+      if (cur.sha) body.sha = cur.sha;
+      return fetch(contentsUrl(c, path), {
+        method: 'PUT',
+        headers: headers(c, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body)
+      }).then(function (r) {
+        if (r.status === 409 || r.status === 422) throw new Error('retry');
+        if (!r.ok) return r.text().then(function (t) { throw new Error(httpMsg(r.status, t)); });
+        return true;
+      });
+    }
+
+    return readCur().then(writeBack).catch(function (e) {
+      if (e && e.message === 'retry') return readCur().then(writeBack);
+      throw e;
     });
   }
 
@@ -406,19 +513,38 @@ details.tips code{background:#0e1216;border:1px solid var(--line);border-radius:
         if (!r.ok) throw new Error(httpMsg(r.status, t));
         try { return JSON.parse(t); } catch (e) { return {}; }
       });
+    }).then(function (res) {
+      // 照片已经进仓库了；清单写失败不阻断流程
+      return updateManifest(c, function (items) {
+        if (items.indexOf(name) < 0) items.unshift(name);
+        return items;
+      }).catch(function () { return null; }).then(function () { return res; });
     });
   }
 
   function deletePhoto(item) {
     var c = getCfg();
-    return fetch(contentsUrl(c, item.path), {
-      method: 'DELETE',
-      headers: headers(c, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ message: 'delete ' + item.name, sha: item.sha, branch: c.branch })
-    }).then(function (r) {
-      if (!r.ok) return r.text().then(function (t) { throw new Error(httpMsg(r.status, t)); });
-      return true;
-    });
+    return fetch(contentsUrl(c, item.path), { headers: headers(c), cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) return r.text().then(function (t) { throw new Error(httpMsg(r.status, t)); });
+        return r.json();
+      })
+      .then(function (info) {
+        return fetch(contentsUrl(c, item.path), {
+          method: 'DELETE',
+          headers: headers(c, { 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ message: 'delete ' + item.name, sha: info.sha, branch: c.branch })
+        });
+      })
+      .then(function (r) {
+        if (!r.ok) return r.text().then(function (t) { throw new Error(httpMsg(r.status, t)); });
+        return true;
+      })
+      .then(function () {
+        return updateManifest(c, function (items) {
+          return items.filter(function (n) { return n !== item.name; });
+        }).catch(function () { return null; });
+      });
   }
 
   /* ==================== 小工具 ==================== */
